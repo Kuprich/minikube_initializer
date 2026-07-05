@@ -2,61 +2,47 @@
 set -e
 
 MINIKUBE_IP=192.168.200.200
+MINIKUBE_CPUS=6
+MINIKUBE_MEMORY=6g
 
-echo "=== Запуск minikube ==="
-minikube start --static-ip=$MINIKUBE_IP --cpus=6 --memory=6g
+echo "=== Minikube ==="
+minikube status &>/dev/null || minikube start --static-ip=$MINIKUBE_IP --cpus=$MINIKUBE_CPUS --memory=$MINIKUBE_MEMORY
 
-echo "=== Включение dashboard addon ==="
-minikube addons enable dashboard
+echo "=== Dashboard ==="
+minikube addons enable dashboard &>/dev/null || true
 
-echo "=== Ожидание появления сервиса dashboard ==="
 until kubectl get svc kubernetes-dashboard -n kubernetes-dashboard &>/dev/null; do
-  echo "  Ждём..."
   sleep 2
 done
 
-echo "=== Настройка NodePort для Dashboard ==="
 kubectl patch svc kubernetes-dashboard -n kubernetes-dashboard \
-  -p '{"spec": {"type": "NodePort"}}'
+  -p '{"spec": {"type": "NodePort"}}' &>/dev/null || true
 
 DASHBOARD_PORT=$(kubectl get svc kubernetes-dashboard -n kubernetes-dashboard \
   -o jsonpath='{.spec.ports[0].nodePort}')
 
-echo "=== Установка Redpanda ==="
+echo "=== Redpanda ==="
 helm repo add redpanda https://charts.redpanda.com --force-update
-helm repo update
-
 helm upgrade --install my-redpanda redpanda/redpanda \
   --namespace redpanda \
   --create-namespace \
   -f redpanda-values.yaml
 
-echo "=== Ожидание появления сервисов Redpanda ==="
-until kubectl get svc my-redpanda-console -n redpanda &>/dev/null; do
-  echo "  Ждём..."
-  sleep 2
-done
+echo "  Ждём pod..."
+kubectl wait --for=condition=Ready pod -n redpanda -l app.kubernetes.io/name=redpanda --timeout=300s
 
 CONSOLE_PORT=$(kubectl get svc my-redpanda-console -n redpanda \
   -o jsonpath='{.spec.ports[0].nodePort}')
 
-echo "=== Установка мониторинга ==="
+echo "=== Мониторинг ==="
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm repo update
-
 helm upgrade --install monitoring prometheus-community/kube-prometheus-stack \
   --namespace monitoring \
   --create-namespace \
   -f monitoring-values.yaml
 
-echo "=== Ожидание появления Grafana ==="
-until kubectl get svc monitoring-grafana -n monitoring &>/dev/null; do
-  echo "  Ждём..."
-  sleep 2
-done
-
-echo "=== Настройка ServiceMonitor для Redpanda ==="
-kubectl apply -f redpanda-servicemonitor.yaml
+kubectl wait --for=condition=Established crd/servicemonitors.monitoring.coreos.com --timeout=120s
+kubectl apply -f redpanda-servicemonitor.yaml || true
 
 GRAFANA_PORT=$(kubectl get svc monitoring-grafana -n monitoring \
   -o jsonpath='{.spec.ports[0].nodePort}')
