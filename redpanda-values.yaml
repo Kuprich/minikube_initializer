@@ -8,6 +8,7 @@ console:
   enabled: true
   service:
     type: NodePort
+    nodePort: 30100
 
 resources:
   cpu:
