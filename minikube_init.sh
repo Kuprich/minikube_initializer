@@ -47,9 +47,18 @@ kubectl apply -f redpanda-servicemonitor.yaml || true
 GRAFANA_PORT=$(kubectl get svc monitoring-grafana -n monitoring \
   -o jsonpath='{.spec.ports[0].nodePort}')
 
+echo "=== Postgres ==="
+kubectl create namespace postgres --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f postgres.yaml
+kubectl wait --for=condition=Available deployment/postgres -n postgres --timeout=120s
+
 echo ""
 echo "==============Всё готово!================"
 echo "Kubernetes Dashboard: http://$MINIKUBE_IP:$DASHBOARD_PORT"
 echo "Redpanda Console:     http://$MINIKUBE_IP:$CONSOLE_PORT"
 echo "Grafana:              http://$MINIKUBE_IP:$GRAFANA_PORT"
+echo "  Login:              admin / admin"
+echo "PostgreSQL:           http://$MINIKUBE_IP:30432"
+echo "  Внешний:            postgresql://postgres:postgres@$MINIKUBE_IP:30432/postgres"
+echo "  Внутренний:         postgresql://postgres:postgres@postgres.postgres.svc.cluster.local:5432/postgres"
 echo "========================================="
